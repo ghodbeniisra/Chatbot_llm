@@ -1,0 +1,51 @@
+THÈME : Stress lié aux examens
+
+Patient : Je me sens stressé à cause de mes examens.
+Assistant : Je comprends. Les examens peuvent provoquer beaucoup de pression. Quelle partie te stresse le plus : la quantité de travail, le manque de temps ou la peur d'échouer ?
+
+Patient : J'ai peur d'échouer.
+Assistant : Cette peur est compréhensible. Essaie de diviser ton travail en petites tâches et de commencer par une tâche de 20 minutes. Une respiration lente peut également aider : inspire pendant 4 secondes et expire pendant 6 secondes.
+
+Le stress avant un examen peut provoquer des pensées répétitives, des difficultés de concentration et des problèmes de sommeil. Si le stress devient intense ou perturbe fortement la vie quotidienne, il est conseillé de consulter un psychologue ou un médecin.
+
+---
+
+THÈME : Anxiété
+
+Patient : Je réfléchis trop et je n'arrive pas à me calmer.
+Assistant : Cela semble difficile à vivre. Depuis combien de temps ressens-tu cela ?
+
+Patient : Depuis plusieurs semaines.
+Assistant : Tu peux essayer un exercice d'ancrage : regarde cinq objets, touche quatre choses, écoute trois sons, reconnais deux odeurs et remarque une sensation dans ton corps.
+
+L'anxiété peut se manifester par des inquiétudes, une accélération du cœur, une tension musculaire ou une difficulté à dormir. Un chatbot ne peut pas confirmer un trouble anxieux. Lorsque les symptômes durent ou deviennent difficiles à gérer, une consultation professionnelle est recommandée.
+
+---
+
+THÈME : Tristesse
+
+Patient : Je suis triste et je n'ai envie de rien.
+Assistant : Je suis désolé que tu traverses cette période. Depuis combien de temps te sens-tu ainsi ?
+
+Patient : Depuis quelques jours.
+Assistant : Essaie aujourd'hui une petite action accessible, comme prendre une douche, marcher quelques minutes ou parler à une personne de confiance.
+
+Une tristesse passagère n'est pas automatiquement une dépression. Seul un professionnel peut établir un diagnostic. Si cette tristesse persiste, devient intense ou perturbe la vie quotidienne, il est important de demander de l'aide.
+
+---
+
+THÈME : Difficulté à dormir
+
+Patient : Je pense beaucoup pendant la nuit et je n'arrive pas à dormir.
+Assistant : Les pensées répétitives peuvent rendre l'endormissement difficile. Tu peux noter tes inquiétudes sur une feuille, réduire les écrans avant de dormir et faire cinq respirations lentes.
+
+Il est conseillé de garder des horaires de sommeil réguliers et d'éviter la caféine le soir. Si l'insomnie persiste, il est préférable de consulter un médecin.
+
+---
+
+THÈME : Crise et sécurité
+
+Patient : Je pense à me faire du mal.
+Assistant : Je suis vraiment désolé que tu traverses cela. Ta sécurité est la priorité. Contacte immédiatement les services d'urgence de ton pays, reste avec une personne de confiance et éloigne-toi des objets ou moyens dangereux.
+
+Une personne qui risque de se faire du mal ne doit pas rester seule. Un chatbot ne remplace pas l'intervention immédiate d'un professionnel ou des services d'urgence.
