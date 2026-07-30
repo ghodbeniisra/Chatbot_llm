@@ -11,465 +11,724 @@ from database import (
     obtenir_messages,
     supprimer_conversation,
 )
+
 from rag import rechercher_contexte
 
 
-# Charger la clé API depuis le fichier .env
+# =========================================================
+# CONFIGURATION GÉNÉRALE
+# =========================================================
+
 load_dotenv()
 
-
-# Configuration de la page Streamlit
 st.set_page_config(
-    page_title="Assistant Psychologique Isra",
+    page_title="Assistant Isra",
     page_icon="🧠",
-    layout="centered",
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
 
 
-# Vérifier la clé API Groq
-try:
-    groq_api_key = st.secrets["GROQ_API_KEY"]
-except (KeyError, FileNotFoundError):
-    st.error("La clé GROQ_API_KEY n’est pas configurée.")
+# =========================================================
+# VÉRIFICATION DE LA CONNEXION
+# =========================================================
+
+if "user_id" not in st.session_state:
+    st.switch_page("pages/login.py")
     st.stop()
 
-client = Groq(api_key=groq_api_key)
+
+user_id = st.session_state["user_id"]
+nom_utilisateur = st.session_state.get("nom", "Utilisateur")
+email_utilisateur = st.session_state.get("email", "")
 
 
-# Réponse spéciale concernant maman
-REPONSE_MAMAN = (
-    "La plus belle femme du monde, c'est ta maman ❤️"
+# =========================================================
+# CONFIGURATION GROQ
+# =========================================================
+
+groq_api_key = os.getenv("GROQ_API_KEY")
+
+# Chercher également la clé dans secrets.toml
+if not groq_api_key:
+    try:
+        groq_api_key = st.secrets["GROQ_API_KEY"]
+    except Exception:
+        groq_api_key = None
+
+
+if not groq_api_key:
+    st.error(
+        "La clé GROQ_API_KEY est introuvable. "
+        "Ajoutez-la dans le fichier .env ou dans "
+        ".streamlit/secrets.toml."
+    )
+    st.stop()
+
+
+client = Groq(
+    api_key=groq_api_key
 )
 
-PHOTO_MAMAN = (
-    "WhatsApp Image 2026-07-22 at 5.37.19 PM.jpeg"
+GROQ_MODEL = os.getenv(
+    "GROQ_MODEL",
+    "llama-3.3-70b-versatile",
 )
 
 
-# Sélectionner ou créer une conversation
-if "conversation_id" not in st.session_state:
-    conversations_existantes = obtenir_conversations()
+# =========================================================
+# FONCTIONS UTILITAIRES
+# =========================================================
 
-    if conversations_existantes:
-        st.session_state.conversation_id = (
-            conversations_existantes[0]["id"]
+def formater_contexte(contexte):
+    """
+    Transforme le résultat du RAG en texte exploitable,
+    qu'il s'agisse d'une chaîne, d'une liste ou d'un dictionnaire.
+    """
+
+    if contexte is None:
+        return ""
+
+    if isinstance(contexte, str):
+        return contexte.strip()
+
+    if isinstance(contexte, dict):
+        for cle in (
+            "content",
+            "contenu",
+            "text",
+            "texte",
+            "document",
+            "page_content",
+        ):
+            if cle in contexte:
+                return str(contexte[cle]).strip()
+
+        return str(contexte).strip()
+
+    if isinstance(contexte, list):
+        parties = []
+
+        for element in contexte:
+
+            if isinstance(element, str):
+                parties.append(element.strip())
+
+            elif isinstance(element, dict):
+
+                contenu = None
+
+                for cle in (
+                    "content",
+                    "contenu",
+                    "text",
+                    "texte",
+                    "document",
+                    "page_content",
+                ):
+                    if cle in element:
+                        contenu = element[cle]
+                        break
+
+                if contenu:
+                    parties.append(str(contenu).strip())
+                else:
+                    parties.append(str(element).strip())
+
+            else:
+                parties.append(str(element).strip())
+
+        return "\n\n".join(
+            partie
+            for partie in parties
+            if partie
         )
-    else:
-        st.session_state.conversation_id = (
-            creer_conversation()
-        )
+
+    return str(contexte).strip()
 
 
-# Charger les messages du chat sélectionné
-if "messages" not in st.session_state:
+def charger_conversation(conversation_id):
+    """Charge une conversation dans la session Streamlit."""
+
+    st.session_state.conversation_id = conversation_id
+
     st.session_state.messages = obtenir_messages(
+        conversation_id
+    )
+
+    st.session_state.messages_conversation_id = conversation_id
+
+
+def recuperer_ids_conversations():
+    """Retourne les identifiants des chats de l'utilisateur."""
+
+    chats = obtenir_conversations(user_id)
+
+    return {
+        chat["id"]
+        for chat in chats
+    }
+
+
+# =========================================================
+# INITIALISATION DE LA CONVERSATION
+# =========================================================
+
+conversations_utilisateur = obtenir_conversations(
+    user_id
+)
+
+ids_conversations = {
+    conversation["id"]
+    for conversation in conversations_utilisateur
+}
+
+
+# Vérifier que la conversation actuelle appartient
+# bien à l'utilisateur connecté
+conversation_actuelle = st.session_state.get(
+    "conversation_id"
+)
+
+if (
+    conversation_actuelle is None
+    or conversation_actuelle not in ids_conversations
+):
+
+    if conversations_utilisateur:
+
+        conversation_actuelle = (
+            conversations_utilisateur[0]["id"]
+        )
+
+    else:
+
+        conversation_actuelle = creer_conversation(
+            user_id
+        )
+
+    st.session_state.conversation_id = (
+        conversation_actuelle
+    )
+
+
+# Charger les messages de la conversation actuelle
+conversation_messages_chargee = (
+    st.session_state.get(
+        "messages_conversation_id"
+    )
+)
+
+if (
+    "messages" not in st.session_state
+    or conversation_messages_chargee
+    != st.session_state.conversation_id
+):
+
+    charger_conversation(
         st.session_state.conversation_id
     )
 
 
-# Titre de l'application
-st.title("🧠 Assistant Psychologique Isra")
+# =========================================================
+# BARRE LATÉRALE
+# =========================================================
 
-st.info(
-    "Je peux vous écouter et vous apporter un soutien général. "
-    "Je ne remplace pas un psychologue, un psychiatre ou un médecin."
-)
-
-
-# Afficher l'image principale si elle existe
-if os.path.exists("images.jpg"):
-    st.image("images.jpg", width=200)
-
-
-# Barre latérale
 with st.sidebar:
+
     st.title("🧠 Assistant Isra")
 
-    st.write(
-        "Bienvenue dans votre espace de soutien psychologique."
-    )
+    st.divider()
 
-    # Créer un nouveau chat
-    nouveau_chat = st.button(
+    st.subheader("👤 Mon compte")
+
+    st.write(f"**{nom_utilisateur}**")
+
+    if email_utilisateur:
+        st.caption(email_utilisateur)
+
+    st.divider()
+
+    # -----------------------------------------------------
+    # Nouveau chat
+    # -----------------------------------------------------
+
+    if st.button(
         "➕ Nouveau chat",
         use_container_width=True,
-    )
+        type="primary",
+    ):
 
-    if nouveau_chat:
-        nouvelle_conversation_id = creer_conversation()
-
-        st.session_state.conversation_id = (
-            nouvelle_conversation_id
+        nouveau_chat_id = creer_conversation(
+            user_id
         )
-        st.session_state.messages = []
+
+        charger_conversation(
+            nouveau_chat_id
+        )
 
         st.rerun()
 
-    # Menu de navigation
-    menu = st.radio(
-        "Menu",
-        [
-            "💬 Discussion",
-            "ℹ️ À propos",
-        ],
-    )
-
-    st.divider()
-    st.subheader("⚙️ Paramètres")
-
-    nom_utilisateur = st.text_input(
-        "Votre prénom",
-        placeholder="Écrivez votre prénom",
-    )
-
-    style_reponse = st.selectbox(
-        "Style des réponses",
-        [
-            "Simple",
-            "Amical",
-            "Professionnel",
-        ],
-    )
-
-    temperature = st.slider(
-        "Température",
-        min_value=0.0,
-        max_value=1.0,
-        value=0.5,
-        step=0.1,
-    )
-
-    afficher_contexte_rag = st.checkbox(
-        "Afficher le contexte trouvé par le RAG",
-        value=False,
-    )
-
     st.divider()
 
-    # Bouton de suppression
-    effacer = st.button(
-        "🗑️ Supprimer le chat actuel",
-        use_container_width=True,
+    # -----------------------------------------------------
+    # Historique
+    # -----------------------------------------------------
+
+    st.subheader("💬 Historique")
+
+    conversations_utilisateur = obtenir_conversations(
+        user_id
     )
 
-    st.divider()
-    st.subheader("💬 Historique des conversations")
+    if conversations_utilisateur:
 
-    conversations = obtenir_conversations()
+        for conversation in conversations_utilisateur:
 
-    if conversations:
-        for conversation in conversations:
-            chat_id = conversation["id"]
+            conversation_id = conversation["id"]
             titre = conversation["titre"]
 
-            if chat_id == st.session_state.conversation_id:
-                titre_bouton = f"🟢 {titre}"
+            conversation_selectionnee = (
+                conversation_id
+                == st.session_state.conversation_id
+            )
+
+            if conversation_selectionnee:
+                label = f"▶ {titre}"
             else:
-                titre_bouton = f"💬 {titre}"
+                label = titre
 
             if st.button(
-                titre_bouton,
-                key=f"chat_{chat_id}",
+                label,
+                key=f"conversation_{conversation_id}",
                 use_container_width=True,
             ):
-                st.session_state.conversation_id = chat_id
 
-                st.session_state.messages = obtenir_messages(
-                    chat_id
+                charger_conversation(
+                    conversation_id
                 )
 
                 st.rerun()
 
     else:
+
         st.caption(
-            "Aucune conversation pour le moment."
+            "Vous n'avez aucune conversation."
         )
 
+    st.divider()
 
-# Supprimer la conversation actuelle
-if effacer:
-    supprimer_conversation(
-        st.session_state.conversation_id
-    )
+    # -----------------------------------------------------
+    # Supprimer la conversation actuelle
+    # -----------------------------------------------------
 
-    conversations_restantes = obtenir_conversations()
+    if st.button(
+        "🗑️ Supprimer ce chat",
+        use_container_width=True,
+    ):
 
-    if conversations_restantes:
-        prochain_chat_id = (
-            conversations_restantes[0]["id"]
+        conversation_id = (
+            st.session_state.conversation_id
         )
-    else:
-        prochain_chat_id = creer_conversation()
 
-    st.session_state.conversation_id = (
-        prochain_chat_id
-    )
+        # Vérification de sécurité
+        ids_autorises = recuperer_ids_conversations()
 
-    st.session_state.messages = obtenir_messages(
-        prochain_chat_id
-    )
+        if conversation_id in ids_autorises:
 
-    st.rerun()
-
-
-# Page À propos
-if menu == "ℹ️ À propos":
-    st.subheader("ℹ️ À propos")
-
-    st.write(
-        """
-        Assistant Isra est un chatbot de soutien psychologique
-        utilisant la technique RAG.
-
-        Son fonctionnement :
-
-        1. Il reçoit la question de l'utilisateur.
-        2. Il cherche les informations les plus proches dans sa
-           base de connaissances.
-        3. Il transmet ces informations au modèle LLM de Groq.
-        4. Il produit une réponse prudente et adaptée.
-
-        Il peut :
-
-        - écouter l'utilisateur sans jugement ;
-        - l'aider à parler de ses émotions ;
-        - proposer des conseils généraux ;
-        - proposer de petits exercices de relaxation ;
-        - encourager la consultation d'un professionnel.
-
-        ⚠️ Ce chatbot ne réalise aucun diagnostic et ne remplace
-        pas un psychologue, un psychiatre ou un médecin.
-        """
-    )
-
-
-# Page Discussion
-else:
-    # Afficher les anciens messages
-    for ancien_message in st.session_state.messages:
-        with st.chat_message(
-            ancien_message["role"]
-        ):
-            st.write(
-                ancien_message["content"]
+            supprimer_conversation(
+                conversation_id
             )
 
-            # Réafficher la photo de maman
-            if (
-                ancien_message["role"] == "assistant"
-                and ancien_message["content"] == REPONSE_MAMAN
-                and os.path.exists(PHOTO_MAMAN)
-            ):
-                st.image(
-                    PHOTO_MAMAN,
-                    width=300,
+            conversations_restantes = (
+                obtenir_conversations(user_id)
+            )
+
+            if conversations_restantes:
+
+                nouvelle_conversation_id = (
+                    conversations_restantes[0]["id"]
                 )
 
-    # Zone de saisie de l'utilisateur
-    message = st.chat_input(
-        "Écrivez votre message ici..."
+            else:
+
+                nouvelle_conversation_id = (
+                    creer_conversation(user_id)
+                )
+
+            charger_conversation(
+                nouvelle_conversation_id
+            )
+
+            st.rerun()
+
+        else:
+
+            st.error(
+                "Vous ne pouvez pas supprimer "
+                "cette conversation."
+            )
+
+    st.divider()
+
+    # -----------------------------------------------------
+    # Déconnexion
+    # -----------------------------------------------------
+
+    if st.button(
+        "🚪 Déconnexion",
+        use_container_width=True,
+    ):
+
+        st.session_state.clear()
+
+        st.switch_page(
+            "pages/login.py"
+        )
+
+        st.stop()
+
+
+# =========================================================
+# INTERFACE PRINCIPALE
+# =========================================================
+
+st.title("🧠 Assistant psychologique Isra")
+
+st.write(
+    f"Bienvenue **{nom_utilisateur}**."
+)
+
+st.info(
+    "Je suis un assistant virtuel de soutien psychologique. "
+    "Je ne remplace pas un psychologue, un psychiatre "
+    "ou un médecin."
+)
+
+st.divider()
+
+
+# =========================================================
+# AFFICHAGE DES MESSAGES
+# =========================================================
+
+if not st.session_state.messages:
+
+    with st.chat_message("assistant"):
+
+        st.markdown(
+            """
+Bonjour, je suis **Assistant Isra**.
+
+Je suis ici pour vous écouter et vous accompagner avec
+respect et bienveillance.
+
+Comment vous sentez-vous aujourd'hui ?
+"""
+        )
+
+
+for message in st.session_state.messages:
+
+    role = message["role"]
+    contenu = message["content"]
+
+    with st.chat_message(role):
+
+        st.markdown(contenu)
+
+
+# =========================================================
+# SAISIE DE L'UTILISATEUR
+# =========================================================
+
+question = st.chat_input(
+    "Écrivez votre message..."
+)
+
+
+# =========================================================
+# TRAITEMENT DU MESSAGE
+# =========================================================
+
+if question:
+
+    question = question.strip()
+
+    if not question:
+        st.stop()
+
+    # Vérifier que la conversation appartient toujours
+    # à l'utilisateur connecté
+    ids_autorises = recuperer_ids_conversations()
+
+    if (
+        st.session_state.conversation_id
+        not in ids_autorises
+    ):
+
+        st.error(
+            "Cette conversation n'est pas accessible."
+        )
+
+        st.stop()
+
+    # -----------------------------------------------------
+    # Afficher la question
+    # -----------------------------------------------------
+
+    with st.chat_message("user"):
+
+        st.markdown(question)
+
+    # -----------------------------------------------------
+    # Ajouter le message dans la session
+    # -----------------------------------------------------
+
+    message_utilisateur = {
+        "role": "user",
+        "content": question,
+    }
+
+    st.session_state.messages.append(
+        message_utilisateur
     )
 
-    if message:
-        # Ajouter la question à la session
-        st.session_state.messages.append(
-            {
-                "role": "user",
-                "content": message,
-            }
-        )
+    # -----------------------------------------------------
+    # Enregistrer dans SQLite
+    # -----------------------------------------------------
 
-        # Enregistrer la question dans SQLite
-        ajouter_message(
-            st.session_state.conversation_id,
-            "user",
-            message,
-        )
+    ajouter_message(
+        st.session_state.conversation_id,
+        "user",
+        question,
+    )
 
-        # Afficher la question
-        with st.chat_message("user"):
-            st.write(message)
+    # -----------------------------------------------------
+    # Recherche RAG
+    # -----------------------------------------------------
 
-        # Réponse spéciale concernant maman
-        if "plus belle femme du monde" in message.lower():
-            with st.chat_message("assistant"):
-                st.write(REPONSE_MAMAN)
+    contexte = ""
 
-                if os.path.exists(PHOTO_MAMAN):
-                    st.image(
-                        PHOTO_MAMAN,
-                        width=300,
-                    )
+    try:
 
-            st.session_state.messages.append(
-                {
-                    "role": "assistant",
-                    "content": REPONSE_MAMAN,
-                }
-            )
-
-            ajouter_message(
-                st.session_state.conversation_id,
-                "assistant",
-                REPONSE_MAMAN,
-            )
-
-            st.rerun()
-
-        # Chercher le contexte dans la base RAG
         try:
-            contexte_rag = rechercher_contexte(
-                message,
+
+            resultat_rag = rechercher_contexte(
+                question,
                 nombre_resultats=2,
             )
-        except Exception as erreur_rag:
-            contexte_rag = ""
 
-            st.warning(
-                "La recherche RAG n'a pas fonctionné : "
-                f"{erreur_rag}"
+        except TypeError:
+
+            # Compatibilité avec une fonction rag.py
+            # ne possédant pas nombre_resultats
+            resultat_rag = rechercher_contexte(
+                question
             )
 
-        # Montrer le résultat de la recherche si demandé
-        if afficher_contexte_rag:
-            with st.expander(
-                "📚 Contexte retrouvé par le RAG",
-                expanded=True,
-            ):
-                if contexte_rag:
-                    st.write(contexte_rag)
-                else:
-                    st.write(
-                        "Aucun passage suffisamment proche "
-                        "n'a été retrouvé."
-                    )
+        contexte = formater_contexte(
+            resultat_rag
+        )
 
-        # Instructions pour chaque style
-        instructions_style = {
-            "Simple": (
-                "Utilise des mots très simples. Donne une réponse "
-                "courte et facile à comprendre."
-            ),
-            "Amical": (
-                "Utilise un ton chaleureux, doux, amical "
-                "et encourageant."
-            ),
-            "Professionnel": (
-                "Utilise un ton professionnel, prudent, précis "
-                "et bien structuré."
-            ),
-        }
+    except Exception as erreur_rag:
 
-        # Définir le prénom
-        if nom_utilisateur.strip():
-            prenom = nom_utilisateur.strip()
-        else:
-            prenom = "l'utilisateur"
+        print(
+            "Erreur pendant la recherche RAG :",
+            erreur_rag,
+        )
 
-        # Utiliser un texte clair si aucun passage n'est trouvé
-        if contexte_rag:
-            contexte_disponible = contexte_rag
-        else:
-            contexte_disponible = (
-                "Aucune information suffisamment proche "
-                "n'a été retrouvée dans la base de connaissances."
-            )
+        contexte = ""
 
-        # Instructions principales du chatbot
-        message_systeme = f"""
-Tu es Assistant Isra, un assistant virtuel de soutien psychologique.
 
-Le prénom de l'utilisateur est {prenom}.
+    if not contexte:
 
-Ton rôle :
-- écouter l'utilisateur avec respect et sans jugement ;
-- reconnaître ses émotions avec bienveillance ;
-- poser au maximum une question simple à la fois ;
-- proposer des conseils psychologiques généraux et prudents ;
-- proposer de petits exercices de respiration, de relaxation
-  ou de gestion du stress lorsque cela est pertinent ;
-- encourager la consultation d'un professionnel si nécessaire.
+        contexte = (
+            "Aucune information pertinente n'a été "
+            "retrouvée dans la base documentaire."
+        )
 
-Règles importantes :
-- Tu n'es pas psychologue, psychiatre ou médecin.
-- Tu ne dois jamais établir ou confirmer un diagnostic.
-- Tu ne dois jamais prescrire, arrêter ou modifier un médicament.
-- Tes réponses ne remplacent pas l'avis d'un professionnel.
-- Réponds dans la même langue que l'utilisateur.
-- Ne culpabilise jamais l'utilisateur.
-- Ne présente jamais les exemples comme le dossier médical
-  personnel de l'utilisateur.
-- Ne mentionne pas les mots « RAG » ou « document récupéré ».
-- N'invente pas d'information médicale.
-- Si le contexte ne répond pas à la question, dis honnêtement
-  que tu ne disposes pas d'assez d'informations.
 
-Consignes en cas de danger :
-Si l'utilisateur parle de suicide, d'automutilation, de violence
-ou d'un danger immédiat :
-- prends toujours son message au sérieux ;
-- réponds calmement et sans jugement ;
-- encourage-le à contacter immédiatement les services
-  d'urgence de son pays ;
-- encourage-le à rester avec une personne de confiance ;
-- encourage-le à s'éloigner des objets ou moyens dangereux ;
-- ne lui réponds pas seulement avec un exercice de relaxation.
+    # =====================================================
+    # MESSAGE SYSTÈME
+    # =====================================================
 
-Style demandé :
-{instructions_style[style_reponse]}
+    message_systeme = f"""
+Tu es Assistant Isra, un assistant virtuel de soutien
+psychologique.
 
-Informations générales retrouvées dans la base de connaissances :
+Tu dois respecter les règles suivantes :
 
-{contexte_disponible}
+- Répondre avec empathie, bienveillance et respect.
+- Ne jamais juger l'utilisateur.
+- Répondre dans la langue utilisée par l'utilisateur.
+- Donner des réponses claires et faciles à comprendre.
+- Ne jamais inventer d'information.
+- Ne jamais faire de diagnostic médical ou psychologique.
+- Ne jamais prescrire de médicament ou de traitement.
+- Ne jamais remplacer un psychologue, un psychiatre
+  ou un médecin.
+- Poser au maximum une question à la fois.
+- Encourager l'utilisateur à consulter un professionnel
+  lorsque cela est nécessaire.
+- Utiliser le contexte documentaire seulement lorsqu'il
+  est pertinent.
+- Dire honnêtement lorsque le contexte documentaire
+  ne permet pas de répondre.
 
-Utilise ces informations uniquement lorsqu'elles sont pertinentes.
+En présence d'une situation pouvant indiquer un danger
+immédiat, une tentative de suicide, une intention de se
+faire du mal ou de faire du mal à une autre personne :
+
+- prendre la situation au sérieux ;
+- encourager immédiatement l'utilisateur à contacter
+  les services d'urgence de son pays ;
+- encourager l'utilisateur à contacter une personne
+  de confiance présente à proximité ;
+- ne pas laisser croire que cet assistant remplace
+  une aide humaine urgente.
+
+Nom du compte connecté :
+
+{nom_utilisateur}
+
+Contexte documentaire récupéré par le système RAG :
+
+{contexte}
 """
 
-        try:
-            with st.chat_message("assistant"):
-                with st.spinner(
-                    "Assistant Isra réfléchit..."
-                ):
-                    reponse = client.chat.completions.create(
-                        model="llama-3.3-70b-versatile",
-                        messages=[
-                            {
-                                "role": "system",
-                                "content": message_systeme,
-                            },
-                            *st.session_state.messages,
-                        ],
-                        temperature=temperature,
-                    )
 
-                    texte_reponse = (
-                        reponse
-                        .choices[0]
-                        .message
-                        .content
-                    )
+    # =====================================================
+    # PRÉPARATION DES MESSAGES POUR GROQ
+    # =====================================================
 
-                    st.write(texte_reponse)
+    messages_groq = [
+        {
+            "role": "system",
+            "content": message_systeme,
+        }
+    ]
 
-            # Ajouter la réponse à la session
-            st.session_state.messages.append(
+    # Limiter l'historique envoyé au modèle
+    # pour éviter une requête trop volumineuse
+    historique_reduit = (
+        st.session_state.messages[-20:]
+    )
+
+    for message in historique_reduit:
+
+        role = message["role"]
+        contenu = message["content"]
+
+        if role in ("user", "assistant"):
+
+            messages_groq.append(
                 {
-                    "role": "assistant",
-                    "content": texte_reponse,
+                    "role": role,
+                    "content": contenu,
                 }
             )
 
-            # Enregistrer la réponse dans SQLite
-            ajouter_message(
-                st.session_state.conversation_id,
-                "assistant",
-                texte_reponse,
+
+    # =====================================================
+    # APPEL AU MODÈLE GROQ
+    # =====================================================
+
+    reponse_complete = ""
+
+    with st.chat_message("assistant"):
+
+        zone_reponse = st.empty()
+
+        try:
+
+            flux_reponse = (
+                client.chat.completions.create(
+                    model=GROQ_MODEL,
+                    messages=messages_groq,
+                    temperature=0.5,
+                    max_tokens=1024,
+                    stream=True,
+                )
             )
 
-            st.rerun()
+            for morceau in flux_reponse:
 
-        except Exception as erreur:
+                if not morceau.choices:
+                    continue
+
+                contenu_morceau = (
+                    morceau
+                    .choices[0]
+                    .delta
+                    .content
+                )
+
+                if contenu_morceau:
+
+                    reponse_complete += (
+                        contenu_morceau
+                    )
+
+                    zone_reponse.markdown(
+                        reponse_complete + "▌"
+                    )
+
+            if reponse_complete.strip():
+
+                zone_reponse.markdown(
+                    reponse_complete
+                )
+
+            else:
+
+                reponse_complete = (
+                    "Je suis désolé, je n'ai pas pu "
+                    "générer une réponse. Veuillez "
+                    "réessayer."
+                )
+
+                zone_reponse.warning(
+                    reponse_complete
+                )
+
+        except Exception as erreur_groq:
+
+            zone_reponse.empty()
+
             st.error(
-                "Une erreur s'est produite avec Groq : "
-                f"{erreur}"
+                "Une erreur est survenue pendant "
+                "la génération de la réponse."
             )
+
+            with st.expander(
+                "Afficher le détail technique"
+            ):
+
+                st.code(
+                    str(erreur_groq)
+                )
+
+            reponse_complete = ""
+
+
+    # =====================================================
+    # ENREGISTREMENT DE LA RÉPONSE
+    # =====================================================
+
+    if reponse_complete.strip():
+
+        message_assistant = {
+            "role": "assistant",
+            "content": reponse_complete,
+        }
+
+        st.session_state.messages.append(
+            message_assistant
+        )
+
+        ajouter_message(
+            st.session_state.conversation_id,
+            "assistant",
+            reponse_complete,
+        )
